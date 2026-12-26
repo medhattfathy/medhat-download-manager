@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Medhat Download Manager Bridge",
+  "version": "1.3.0",
+  "description": "Auto-intercepts browser downloads and detects videos/streams on any website for Medhat Download Manager.",
+  "permissions": ["contextMenus", "storage", "notifications", "webRequest", "tabs", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Medhat Download Manager"
+  }
+}

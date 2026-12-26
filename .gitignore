@@ -1,0 +1,25 @@
+# Build & packaging outputs (uploaded via GitHub Releases instead)
+build/
+dist/
+*.exe
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Local runtime state & databases
+*.db
+*.db-journal
+*.db-wal
+.medhat_dm/
+.medhat_dm_parts/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
