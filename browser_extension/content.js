@@ -74,24 +74,29 @@
         return;
       }
 
-      // General websites: prefer direct <video> src (mp4/webm/m3u8) first
+      // General websites: compare direct <video> src with sniffed streams so a default 480p
+      // player stream doesn't override a master HLS/DASH or 1080p/720p stream
       const direct = resolveDirectSrc(video);
-      if (direct) {
+      const directLooksLow = direct && /(240|360|480)p?/i.test(direct);
+      if (direct && !directLooksLow) {
         resolve(direct);
         return;
       }
 
-      // Otherwise ask background worker for sniffed HLS/DASH/MP4 stream on this tab
+      // Ask background worker for highest-priority sniffed stream (master m3u8 / 1080p / mp4)
       try {
         chrome.runtime.sendMessage({ type: "GET_TAB_STREAMS" }, (resp) => {
           if (!chrome.runtime.lastError && resp?.ok && resp.streams?.length > 0) {
-            resolve(resp.streams[0].url);
-          } else {
-            resolve(location.href);
+            const best = resp.streams[0];
+            if (!direct || (best.priority >= 3)) {
+              resolve(best.url);
+              return;
+            }
           }
+          resolve(direct || location.href);
         });
       } catch {
-        resolve(location.href);
+        resolve(direct || location.href);
       }
     });
   }

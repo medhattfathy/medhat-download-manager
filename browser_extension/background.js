@@ -35,10 +35,21 @@ function classifyStream(url, contentType, contentLength, contentRange) {
   if (isKnownFullTiny && !/m3u8|mpd/i.test(url)) return null;
 
   if (/application\/(vnd\.apple\.mpegurl|x-mpegurl)|\.m3u8(?:$|\?|#)/i.test(ct + " " + url)) {
-    return { type: "HLS", size, priority: 3 };
+    // Prefer master/multi-variant playlists over lower-res single-variant playlists (e.g. 480p.m3u8)
+    let priority = 3;
+    if (/(master|playlist|manifest|index)[^/]*\.m3u8/i.test(url) && !/(240|360|480)p?/i.test(url)) {
+      priority = 5;
+    } else if (/(2160|1440|1080|4k)/i.test(url)) {
+      priority = 4;
+    } else if (/(720)/i.test(url)) {
+      priority = 3;
+    } else if (/(240|360|480)p?/i.test(url)) {
+      priority = 1;
+    }
+    return { type: "HLS", size, priority };
   }
   if (/application\/dash\+xml|\.mpd(?:$|\?|#)/i.test(ct + " " + url)) {
-    return { type: "DASH", size, priority: 3 };
+    return { type: "DASH", size, priority: 5 };
   }
   if (ct.startsWith("video/") || STREAM_EXT_RE.test(url)) {
     let ext = "VIDEO";
@@ -46,7 +57,11 @@ function classifyStream(url, contentType, contentLength, contentRange) {
     if (m) ext = m[1].toUpperCase();
     else if (ct.includes("mp4")) ext = "MP4";
     else if (ct.includes("webm")) ext = "WEBM";
-    return { type: ext, size, priority: 2 };
+    let priority = 2;
+    if (/(2160|1440|1080|4k)/i.test(url)) priority = 4;
+    else if (/(720)/i.test(url)) priority = 3;
+    else if (/(240|360|480)p?/i.test(url)) priority = 1;
+    return { type: ext, size, priority };
   }
   return null;
 }

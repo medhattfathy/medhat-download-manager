@@ -177,15 +177,26 @@ class DownloadEngineTests(unittest.TestCase):
         self.assertFalse(is_streaming_url("https://example.com/archive.zip"))
         self.assertFalse(is_streaming_url("https://www.youtube.com/"))
 
-        fmt_mp3, pps_mp3, _ = _build_format_options("audio_mp3", has_ffmpeg=True)
+        fmt_mp3, pps_mp3, _, _ = _build_format_options("audio_mp3", has_ffmpeg=True)
         self.assertEqual(fmt_mp3, "bestaudio/best")
         self.assertEqual(pps_mp3[0]["preferredcodec"], "mp3")
 
-        fmt_720, _, merge_720 = _build_format_options("720", has_ffmpeg=True)
-        self.assertIn("height<=720", fmt_720)
-        self.assertEqual(merge_720, "mp4")
+        fmt_best, _, merge_best, sort_best = _build_format_options("best", has_ffmpeg=True)
+        self.assertEqual(fmt_best, "bv*+ba/b")
+        self.assertEqual(merge_best, "mp4")
+        self.assertEqual(sort_best[0], "res")
 
-        fmt_720_noff, _, merge_720_noff = _build_format_options("720", has_ffmpeg=False)
+        fmt_720, _, merge_720, sort_720 = _build_format_options("720", has_ffmpeg=True)
+        self.assertEqual(fmt_720, "bv*+ba/b")
+        self.assertEqual(merge_720, "mp4")
+        self.assertEqual(sort_720[0], "res:720")
+
+        fmt_1080, _, merge_1080, sort_1080 = _build_format_options("1080", has_ffmpeg=True)
+        self.assertEqual(fmt_1080, "bv*+ba/b")
+        self.assertEqual(merge_1080, "mp4")
+        self.assertEqual(sort_1080[0], "res:1080")
+
+        fmt_720_noff, _, merge_720_noff, _ = _build_format_options("720", has_ffmpeg=False)
         self.assertNotIn("+", fmt_720_noff)
         self.assertIsNone(merge_720_noff)
 

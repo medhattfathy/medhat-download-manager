@@ -146,7 +146,7 @@ def probe_media(
     duration = int(info.get("duration") or 0)
     heights = sorted(
         {
-            int(f["height"])
+            int(min(f["width"], f["height"]) if f.get("width") and f.get("height") else f["height"])
             for f in (info.get("formats") or [])
             if f.get("height") and f.get("vcodec") not in (None, "none")
         },
@@ -178,7 +178,15 @@ def format_duration(seconds: int) -> str:
     return f"{mins:02d}:{secs:02d}"
 
 
-def _build_format_options(preset: str, has_ffmpeg: bool) -> tuple[str, list[dict], Optional[str]]:
+def _build_format_options(
+    preset: str, has_ffmpeg: bool
+) -> tuple[str, list[dict], Optional[str], list[str]]:
+    """Return (format_selector, postprocessors, merge_output_format, format_sort).
+
+    Uses yt-dlp's `format_sort` with `res` first so higher resolutions (e.g. 1080p
+    VP9/AV1 or vertical 1080x1920 Shorts/Reels/TikTok) are never downgraded to
+    480p MP4 just because a lower resolution happens to be H.264/MP4.
+    """
     postprocessors: list[dict] = []
     merge_format: Optional[str] = None
 
@@ -194,33 +202,27 @@ def _build_format_options(preset: str, has_ffmpeg: bool) -> tuple[str, list[dict
                     }
                 ],
                 None,
+                ["acodec:m4a", "abr", "asr"],
             )
-        return ("bestaudio[ext=m4a]/bestaudio/best", [], None)
+        return ("bestaudio[ext=m4a]/bestaudio/best", [], None, ["abr", "asr"])
 
     if preset == "audio_m4a":
-        return ("bestaudio[ext=m4a]/bestaudio/best", [], None)
+        return ("bestaudio[ext=m4a]/bestaudio/best", [], None, ["abr", "asr"])
 
-    height_cap: Optional[int] = None
-    if preset.isdigit():
-        height_cap = int(preset)
+    height_cap: Optional[int] = int(preset) if preset.isdigit() else None
+
+    if height_cap:
+        fmt_sort = [f"res:{height_cap}", "fps", "vcodec:h264", "acodec:m4a", "ext:mp4:m4a"]
+    else:
+        fmt_sort = ["res", "fps", "vcodec:h264", "acodec:m4a", "ext:mp4:m4a"]
 
     if has_ffmpeg:
         merge_format = "mp4"
-        if height_cap:
-            fmt = (
-                f"bestvideo[height<={height_cap}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<={height_cap}]+bestaudio/"
-                f"best[height<={height_cap}][ext=mp4]/best[height<={height_cap}]/best"
-            )
-        else:
-            fmt = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
+        fmt = "bv*+ba/b"
     else:
-        if height_cap:
-            fmt = f"best[height<={height_cap}][ext=mp4]/best[height<={height_cap}]/best"
-        else:
-            fmt = "best[ext=mp4]/best"
+        fmt = "b"
 
-    return (fmt, postprocessors, merge_format)
+    return (fmt, postprocessors, merge_format, fmt_sort)
 
 
 class _SilentLogger:
@@ -252,7 +254,7 @@ def download_media(
     dest.mkdir(parents=True, exist_ok=True)
     ffmpeg_path = find_ffmpeg()
     has_ffmpeg = bool(ffmpeg_path)
-    fmt, postprocessors, merge_format = _build_format_options(preset or "best", has_ffmpeg)
+    fmt, postprocessors, merge_format, fmt_sort = _build_format_options(preset or "best", has_ffmpeg)
 
     if custom_filename:
         stem = sanitize_filename(Path(custom_filename).stem, fallback="video")
@@ -306,6 +308,7 @@ def download_media(
 
     ydl_opts: dict = {
         "format": fmt,
+        "format_sort": fmt_sort,
         "outtmpl": outtmpl,
         "noplaylist": True,
         "continuedl": True,
