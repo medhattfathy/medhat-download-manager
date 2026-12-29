@@ -373,7 +373,9 @@ class TaskDetailsDialog(ctk.CTkToplevel):
             container, text="", font=ctk.CTkFont(size=18, weight="bold"), anchor="w"
         )
         self.name_lbl.pack(fill="x")
-        self.status_lbl = ctk.CTkLabel(container, text="", text_color=MUTED, anchor="w")
+        self.status_lbl = ctk.CTkLabel(
+            container, text="", text_color=MUTED, anchor="w", justify="left", wraplength=620
+        )
         self.status_lbl.pack(fill="x", pady=(2, 10))
 
         # Overall bar

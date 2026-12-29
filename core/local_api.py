@@ -99,6 +99,7 @@ class _BridgeHandler(BaseHTTPRequestHandler):
         referer = data.get("referer") or None
         origin = data.get("origin") or None
         user_agent = data.get("user_agent") or None
+        cookie = data.get("cookie") or None
         media_format = str(data.get("media_format") or "best").strip() or "best"
         headers = {}
         if isinstance(referer, str) and is_valid_url(referer):
@@ -109,6 +110,10 @@ class _BridgeHandler(BaseHTTPRequestHandler):
             ua_clean = user_agent.replace("\r", "").replace("\n", "").strip()
             if 0 < len(ua_clean) <= 512:
                 headers["User-Agent"] = ua_clean
+        if isinstance(cookie, str):
+            ck_clean = cookie.replace("\r", "").replace("\n", "").strip()
+            if 0 < len(ck_clean) <= 16384:
+                headers["Cookie"] = ck_clean
 
         try:
             task = self.manager.add_download(

@@ -139,7 +139,18 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-async function sendToMedhatDM(url, referer, mediaFormat, filename, timeoutMs = 4000) {
+async function getCookiesHeader(url) {
+  try {
+    if (!chrome.cookies || !url || !/^https?:\/\//i.test(url)) return "";
+    const cookies = await chrome.cookies.getAll({ url });
+    if (!cookies || cookies.length === 0) return "";
+    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch {
+    return "";
+  }
+}
+
+async function sendToMedhatDM(url, referer, mediaFormat, filename, timeoutMs = 4000, includeCookies = false) {
   const { port = DEFAULT_PORT, token = "" } = await chrome.storage.local.get(["port", "token"]);
   if (!token) {
     throw new Error("API Token not set. Copy it from Medhat DM → Settings.");
@@ -150,6 +161,7 @@ async function sendToMedhatDM(url, referer, mediaFormat, filename, timeoutMs = 4
   } catch {
     origin = "";
   }
+  const cookieHeader = includeCookies ? await getCookiesHeader(url) : "";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -162,6 +174,7 @@ async function sendToMedhatDM(url, referer, mediaFormat, filename, timeoutMs = 4
       start_now: true
     };
     if (filename) payload.filename = filename;
+    if (cookieHeader) payload.cookie = cookieHeader;
 
     const resp = await fetch(`http://127.0.0.1:${port}/api/add`, {
       method: "POST",
@@ -241,7 +254,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       }
 
       const cleanName = getBaseFilename(item.filename);
-      await sendToMedhatDM(targetUrl, item.referrer || "", "best", cleanName, 1800);
+      await sendToMedhatDM(targetUrl, item.referrer || "", "best", cleanName, 2500, true);
 
       // Accepted by Medhat DM -> cancel & clear the browser's duplicate download
       try {
@@ -286,7 +299,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
   if (!targetUrl) return;
   try {
-    await sendToMedhatDM(targetUrl, pageUrl, "best", "");
+    await sendToMedhatDM(targetUrl, pageUrl, "best", "", 4000, true);
   } catch (err) {
     console.error("Medhat DM bridge error:", err);
   }
@@ -295,7 +308,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "ADD_URL") {
     const referer = msg.referer || sender?.tab?.url || "";
-    sendToMedhatDM(msg.url, referer, msg.media_format || "best", msg.filename || "")
+    sendToMedhatDM(msg.url, referer, msg.media_format || "best", msg.filename || "", 4000, true)
       .then((res) => sendResponse({ ok: true, res }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;

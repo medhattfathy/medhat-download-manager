@@ -34,6 +34,26 @@ MAX_RETRIES = 5
 AUTO_SHA256_LIMIT = 256 * 1024 * 1024  # 256 MB
 PARTS_DIR_NAME = ".medhat_dm_parts"
 
+NON_MEDIA_EXTENSIONS = (
+    ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso", ".cab",
+    ".exe", ".msi", ".msix", ".appx", ".apk", ".dmg", ".pkg", ".deb", ".rpm",
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv",
+    ".rtf", ".epub", ".bin", ".img", ".rom", ".torrent", ".srt", ".sub",
+    ".json", ".xml", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".psd",
+    ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus",
+    ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm",
+)
+
+
+def _looks_like_file_download(filename: str, url: str) -> bool:
+    name_l = (filename or "").lower()
+    if name_l.endswith(NON_MEDIA_EXTENSIONS):
+        return True
+    url_l = (url or "").lower()
+    if "attachment.php" in url_l or "content-disposition=attachment" in url_l:
+        return True
+    return False
+
 
 class TokenBucket:
     """Thread-safe token bucket bandwidth limiter (bytes per second)."""
@@ -665,6 +685,7 @@ class _ActiveDownload:
             task.speed_bps = 0.0
             task.eta_seconds = 0.0
             task.error_msg = ""
+            task.headers.pop("Cookie", None)
             self.manager.storage.save_task(task)
             self.manager._emit_update(task)
             self.manager._on_task_completed(task)
@@ -708,9 +729,9 @@ class _ActiveDownload:
                     )
                 except requests.HTTPError as http_exc:
                     code = getattr(getattr(http_exc, "response", None), "status_code", None)
-                    # Many streaming pages reject HEAD/GET probes without full browser context; let yt-dlp try
-                    if code in {400, 403, 405, 406, 429} and not task.filename.lower().endswith(
-                        (".zip", ".rar", ".7z", ".exe", ".msi", ".pdf", ".iso")
+                    # Only fall back to yt-dlp for webpage/streaming URLs, NEVER for file downloads (.rar/.zip/.exe/attachment.php)
+                    if code in {400, 403, 405, 406, 429} and not _looks_like_file_download(
+                        task.filename, task.url
                     ):
                         task.is_media = True
                         task.segments = []
@@ -728,11 +749,16 @@ class _ActiveDownload:
                 # Auto-switch HTML webpages (e.g. arbitrary video pages) to yt-dlp extractor
                 ctype_lower = (task.content_type or "").lower()
                 is_explicit_html = task.filename.lower().endswith((".html", ".htm"))
-                # Fallback: if a page URL returns HTML instead of a file, use yt-dlp
                 if (
                     ("text/html" in ctype_lower or "application/xhtml" in ctype_lower)
                     and not is_explicit_html
                 ):
+                    if _looks_like_file_download(task.filename, task.url):
+                        label = task.filename or "requested file"
+                        raise RuntimeError(
+                            f"Server returned a webpage (HTML) instead of '{label}'. "
+                            "Make sure you are logged in and reload the browser extension (v1.4.0) so session cookies are sent."
+                        )
                     task.is_media = True
                     task.segments = []
                     self.manager.storage.save_task(task)
@@ -837,6 +863,7 @@ class _ActiveDownload:
             task.speed_bps = 0.0
             task.eta_seconds = 0.0
             task.error_msg = ""
+            task.headers.pop("Cookie", None)
             self.manager.storage.save_task(task)
             self.manager._emit_update(task)
             self.manager._on_task_completed(task)
@@ -992,6 +1019,9 @@ class DownloadManager:
                 return
             if task_id in self._active:
                 return
+            # Recover any file attachment previously misrouted to yt-dlp
+            if task.is_media and _looks_like_file_download(task.filename, task.url) and not is_streaming_url(task.url):
+                task.is_media = False
             task.status = DownloadStatus.QUEUED
             task.error_msg = ""
         self.storage.save_task(task)
@@ -1025,6 +1055,8 @@ class DownloadManager:
         parts_dir = Path(task.save_dir) / PARTS_DIR_NAME / task.id
         shutil.rmtree(parts_dir, ignore_errors=True)
         with self._lock:
+            if task.is_media and _looks_like_file_download(task.filename, task.url) and not is_streaming_url(task.url):
+                task.is_media = False
             task.segments = []
             task.downloaded = 0
             task.speed_bps = 0.0

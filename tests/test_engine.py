@@ -106,6 +106,21 @@ class _TestHTTPServer:
                     self.send_header("Content-Type", "application/octet-stream")
                     self.end_headers()
                     self._stream(parent.payload)
+                elif self.path.startswith("/attachment.php"):
+                    if "session=ok" in (self.headers.get("Cookie") or ""):
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(len(parent.payload)))
+                        self.send_header("Content-Type", "application/x-rar-compressed")
+                        self.send_header("Content-Disposition", 'attachment; filename="test.rar"')
+                        self.end_headers()
+                        self._stream(parent.payload)
+                    else:
+                        body = b"<html><body>Please login first</body></html>"
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(len(body)))
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.end_headers()
+                        self.wfile.write(body)
                 else:
                     self.send_response(404)
                     self.end_headers()
@@ -325,6 +340,35 @@ class DownloadEngineTests(unittest.TestCase):
             self.assertEqual(len(mgr.list_tasks()), 0)
             self.assertTrue(t1.output_path.exists())
             self.assertTrue(t2.output_path.exists())
+        finally:
+            mgr.shutdown()
+            srv.stop()
+
+    def test_forum_attachment_html_and_cookie_scrub(self) -> None:
+        small = _make_payload(64 * 1024)
+        expected = hashlib.sha256(small).hexdigest()
+        srv = _TestHTTPServer(small)
+        srv.start()
+        mgr = DownloadManager(Storage(self.db_path))
+        att_url = f"http://127.0.0.1:{srv.port}/attachment.php?attachmentid=4808"
+        try:
+            # Without cookie -> returns HTML login page -> MUST NOT route to yt-dlp
+            t_fail = mgr.add_download(att_url, save_dir=str(self.save_dir), filename="test.rar")
+            self.assertTrue(_wait_until(lambda: t_fail.status == DownloadStatus.ERROR, timeout=10))
+            self.assertFalse(t_fail.is_media)
+            self.assertIn("webpage", t_fail.error_msg.lower())
+            self.assertNotIn("Unsupported URL", t_fail.error_msg)
+
+            # With session cookie -> downloads cleanly AND scrubs Cookie after completion
+            t_ok = mgr.add_download(
+                att_url,
+                save_dir=str(self.save_dir),
+                filename="test_auth.rar",
+                headers={"Cookie": "session=ok"},
+            )
+            self.assertTrue(_wait_until(lambda: t_ok.status == DownloadStatus.COMPLETED, timeout=10))
+            self.assertEqual(compute_sha256(t_ok.output_path), expected)
+            self.assertNotIn("Cookie", t_ok.headers)
         finally:
             mgr.shutdown()
             srv.stop()
